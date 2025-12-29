@@ -1,0 +1,11 @@
+# Example overrides
+# name = "prefect-oss"
+# vpc_cidr = "10.0.0.0/16"
+# public_subnet_cidrs = ["10.0.1.0/24", "10.0.2.0/24"]
+# enable_private_subnets = false
+# private_subnet_cidrs = []
+# enable_nat_gateway = false
+# tags = {
+#   Environment = "dev"
+#   Owner       = "you"
+# }

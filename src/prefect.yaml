@@ -1,0 +1,20 @@
+name: prefect-oss-demo
+prefect-version: 3.6.8
+
+pull:
+  - prefect.deployments.steps.git_clone:
+      id: clone-repo
+      repository: https://github.com/your-org/your-repo.git
+      branch: main
+  - prefect.deployments.steps.pip_install_requirements:
+      directory: "{{ clone-repo.directory }}/src"
+      requirements_file: requirements.txt
+
+deployments:
+  - name: basic-echo
+    description: "Basic concurrent echo flow"
+    entrypoint: "src/basic_flow.py:basic_flow"
+    work_pool:
+      name: default
+    schedule: null
+    parameters: {}

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+retry() {
+  local attempts=5
+  local delay=5
+  local count=0
+  until "$@"; do
+    count=$((count + 1))
+    if [ "$${count}" -ge "$${attempts}" ]; then
+      return 1
+    fi
+    sleep "$${delay}"
+  done
+}
+
+export DEBIAN_FRONTEND=noninteractive
+
+retry apt-get update -y
+retry apt-get install -y docker.io python3-pip
+systemctl enable docker
+systemctl start docker
+
+python3 -m pip install --upgrade pip
+python3 -m pip install --upgrade prefect prefect-docker
+
+export PREFECT_API_URL="${prefect_api_url}"
+
+cat <<EOF >/etc/systemd/system/prefect-server.service
+[Unit]
+Description=Prefect Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=PREFECT_API_URL=${prefect_api_url}
+ExecStart=/usr/local/bin/prefect server start --host 0.0.0.0 --port ${prefect_port}
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/var/log/prefect-server.log
+StandardError=append:/var/log/prefect-server.log
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now prefect-server.service
+
+python3 - <<'PY'
+import time
+import urllib.request
+
+url = "http://127.0.0.1:${prefect_port}/api/health"
+for _ in range(60):
+    try:
+        with urllib.request.urlopen(url, timeout=2) as resp:
+            if 200 <= resp.status < 300:
+                break
+    except Exception:
+        pass
+    time.sleep(2)
+else:
+    raise SystemExit("Prefect API did not become healthy in time")
+PY
+
+retry prefect work-pool create --type docker "${work_pool_name}" --overwrite
+retry prefect work-pool set-concurrency-limit "${work_pool_name}" ${work_pool_concurrency}
+
+cat <<EOF >/etc/systemd/system/prefect-worker.service
+[Unit]
+Description=Prefect Worker
+After=network-online.target docker.service prefect-server.service
+Requires=docker.service
+
+[Service]
+Type=simple
+Environment=PREFECT_API_URL=${prefect_api_url}
+ExecStart=/usr/local/bin/prefect worker start --pool "${work_pool_name}"
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/var/log/prefect-worker.log
+StandardError=append:/var/log/prefect-worker.log
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now prefect-worker.service
